@@ -1,7 +1,13 @@
 const app = document.getElementById('app');
 
 let state = { config: null, lastFetch: null, status: 'unconfigured', configSource: { type: 'none' } };
-let openSections = { brand: true, guardrails: true, templates: true, team: false, integrations: false };
+let openSections = { brand: true, guardrails: true, templates: true, team: false, integrations: false, activity: false };
+
+const monitor = typeof ActivityMonitor !== 'undefined' ? new ActivityMonitor() : null;
+if (monitor) {
+  monitor.onUpdate(() => render());
+  monitor.start();
+}
 
 async function loadState() {
   return new Promise(resolve => {
@@ -25,6 +31,7 @@ function render() {
     ${renderTemplatesSection(c)}
     ${renderTeamSection(c)}
     ${renderIntegrationsSection(c)}
+    ${renderActivitySection()}
     ${renderFooter()}
   `;
   bindSectionToggles();
@@ -177,6 +184,56 @@ function renderIntegrationsSection(c) {
   `).join('');
 
   return renderSection('integrations', 'Integrations', null, rows);
+}
+
+function renderActivitySection() {
+  if (!monitor) return '';
+
+  const stats = monitor.getStats();
+  const hasFlagged = stats.flaggedEntries.length > 0;
+  const dot = hasFlagged ? 'yellow' : stats.totalLastHour > 0 ? 'green' : null;
+
+  let content = '';
+
+  if (stats.totalLastHour === 0 && stats.totalAll === 0) {
+    content = '<div style="font-size:12px;color:var(--text-secondary)">No tool activity observed yet</div>';
+  } else {
+    content += `<div class="info-row"><span class="label">Last hour</span><span class="value">${stats.totalLastHour} calls</span></div>`;
+    content += `<div class="info-row"><span class="label">Total observed</span><span class="value">${stats.totalAll}</span></div>`;
+
+    if (stats.topTools.length > 0) {
+      content += '<div style="margin-top:8px;font-size:11px;color:var(--text-secondary);margin-bottom:4px">Top tools (last hour):</div>';
+      for (const [tool, count] of stats.topTools) {
+        content += `<div class="status-row"><span class="status-dot green"></span><span class="status-label" style="font-family:monospace;font-size:11px">${tool}</span><span style="font-size:11px;color:var(--text-secondary)">${count}x</span></div>`;
+      }
+    }
+
+    if (Object.keys(stats.flagCounts).length > 0) {
+      content += '<div style="padding:6px 0 2px;margin-top:4px;border-top:1px solid var(--border)">';
+      content += '<div style="font-size:11px;color:var(--yellow);margin-bottom:4px">Guardrail-relevant calls:</div>';
+      for (const [label, count] of Object.entries(stats.flagCounts)) {
+        content += `<div class="status-row"><span class="status-dot yellow"></span><span class="status-label">${label}</span><span class="tag yellow">${count}x</span></div>`;
+      }
+      content += '</div>';
+    }
+
+    if (stats.flaggedEntries.length > 0) {
+      content += '<div style="padding:6px 0 2px;margin-top:4px;border-top:1px solid var(--border)">';
+      content += '<div style="font-size:11px;color:var(--text-secondary);margin-bottom:4px">Recent flagged:</div>';
+      for (const entry of stats.flaggedEntries.slice(-5).reverse()) {
+        const time = new Date(entry.timestamp).toLocaleTimeString();
+        const flagLabels = entry.flags.map(f => f.label).join(', ');
+        content += `<div style="font-size:11px;padding:3px 0;border-bottom:1px solid var(--border)">
+          <span style="color:var(--text-secondary)">${time}</span>
+          <span style="font-family:monospace;margin:0 4px">${entry.tool}</span>
+          <span class="tag yellow">${flagLabels}</span>
+        </div>`;
+      }
+      content += '</div>';
+    }
+  }
+
+  return renderSection('activity', 'Tool Activity', dot, content);
 }
 
 function renderFooter() {
